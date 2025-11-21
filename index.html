@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8" />
+<title>AR 拍照应用</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+<!-- THREE.js & Loaders -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+
+<style>
+body { margin:0; font-family:Arial; background:#f5f5f5; }
+.page { display:none; padding:20px; }
+button,input { padding:12px; font-size:16px; margin:10px 0; width:100%; }
+#videoBox { position:relative; width:100vw; height:70vh; background:#000; overflow:hidden;}
+#cam { width:100%; height:100%; object-fit:cover; position:absolute; top:0; left:0; }
+#threeCanvas { position:absolute; top:0; left:0; }
+#modelList { margin-top:10px; }
+</style>
+</head>
+
+<body>
+
+<!-- 页面 1：选择模式 -->
+<div id="page-mode" class="page" style="display:block;">
+  <h2>选择模式</h2>
+  <button onclick="showPage('page-user')">用户模式</button>
+  <button onclick="showPage('page-dev-pass')">开发者模式</button>
+</div>
+
+<!-- 页面 2：开发者密码 -->
+<div id="page-dev-pass" class="page">
+  <h2>开发者模式</h2>
+  <input id="dev-pass" type="password" placeholder="输入密码 125797">
+  <button onclick="enterDev()">进入</button>
+</div>
+
+<!-- 页面 3：开发者添加模型 -->
+<div id="page-dev-add" class="page">
+  <h2>添加模型</h2>
+  <input id="m-name" placeholder="模型名称">
+  <input id="m-code" placeholder="兑换码">
+  <input id="m-file" type="file" accept=".obj,.glb,.gltf">
+  <button onclick="saveModel()">保存模型</button>
+  <button onclick="location.reload()">返回首页</button>
+</div>
+
+<!-- 页面 4：用户模式 - 兑换模型 -->
+<div id="page-user" class="page">
+  <h2>用户模式</h2>
+  <button onclick="openCamera()">进入拍照</button>
+  <input id="user-code" placeholder="输入兑换码解锁模型">
+  <button onclick="unlockModel()">兑换模型</button>
+  <button onclick="location.reload()">返回首页</button>
+</div>
+
+<!-- 页面 5：拍照页面 -->
+<div id="page-camera" class="page">
+  <div id="videoBox">
+    <video id="cam" autoplay playsinline></video>
+    <canvas id="threeCanvas"></canvas>
+  </div>
+  <select id="modelList"></select>
+  <button onclick="takePhoto()">拍照</button>
+  <button onclick="location.reload()">返回首页</button>
+</div>
+
+<script>
+/* ========================== 页面切换 ========================== */
+function showPage(id){
+  document.querySelectorAll(".page").forEach(p=>p.style.display="none");
+  document.getElementById(id).style.display="block";
+}
+
+/* ========================== 开发者登录 ========================== */
+function enterDev(){
+  if(document.getElementById("dev-pass").value === "125797"){
+    showPage("page-dev-add");
+  }
+}
+
+/* ========================== 保存模型 ========================== */
+function saveModel(){
+  const name = document.getElementById("m-name").value.trim();
+  const code = document.getElementById("m-code").value.trim();
+  const file = document.getElementById("m-file").files[0];
+
+  if(!name || !code || !file){ alert("请填写完整"); return; }
+
+  const reader = new FileReader();
+  reader.onload = function(e){
+    let db = JSON.parse(localStorage.getItem("modelDB")||"{}");
+    db[code] = {
+      name:name,
+      filename:file.name,
+      data:e.target.result
+    };
+    localStorage.setItem("modelDB", JSON.stringify(db));
+    alert("模型已保存");
+  };
+  reader.readAsDataURL(file);
+}
+
+/* ========================== 用户兑换模型 ========================== */
+function unlockModel(){
+  let code = document.getElementById("user-code").value.trim();
+  let db = JSON.parse(localStorage.getItem("modelDB")||"{}");
+
+  if(db[code]){
+    alert("已解锁：" + db[code].name);
+    loadModelList();
+  }else{
+    alert("兑换码无效");
+  }
+}
+
+/* ========================== 打开拍照页面 ========================== */
+async function openCamera(){
+  showPage("page-camera");
+  await startCamera();
+  initThree();
+  loadModelList();
+}
+
+/* ========================== 摄像头功能 ========================== */
+async function startCamera(){
+  const video = document.getElementById("cam");
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video:{ facingMode:"environment" },
+    audio:false
+  });
+  video.srcObject = stream;
+}
+
+/* ========================== THREE.js 场景 ========================== */
+let renderer, scene, camera, model, controls;
+
+function initThree(){
+  const canvas = document.getElementById("threeCanvas");
+  renderer = new THREE.WebGLRenderer({canvas, alpha:true});
+  renderer.setSize(window.innerWidth, window.innerHeight*0.7);
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(70, window.innerWidth/(window.innerHeight*0.7), 0.1, 1000);
+  camera.position.z = 2;
+
+  animate();
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+
+/* ========================== 加载模型列表 ========================== */
+function loadModelList(){
+  let db = JSON.parse(localStorage.getItem("modelDB")||"{}");
+  let select = document.getElementById("modelList");
+  select.innerHTML = `<option value="">无模型</option>`;
+  Object.keys(db).forEach(k=>{
+    select.innerHTML += `<option value="${k}">${db[k].name}</option>`;
+  });
+
+  select.onchange = function(){
+    loadModel(select.value);
+  }
+}
+
+/* ========================== 加载模型 ========================== */
+function loadModel(code){
+  if(model){ scene.remove(model); model=null; }
+
+  if(!code) return;
+
+  let db = JSON.parse(localStorage.getItem("modelDB")||"{}");
+  let item = db[code];
+  if(!item) return;
+
+  let ext = item.filename.toLowerCase();
+
+  if(ext.endsWith(".obj")){
+    let loader = new THREE.OBJLoader();
+    loader.load(item.data, obj=>{
+      model = obj;
+      model.scale.set(0.3,0.3,0.3);
+      scene.add(model);
+    });
+  }
+
+  if(ext.endsWith(".glb") || ext.endsWith(".gltf")){
+    let loader = new THREE.GLTFLoader();
+    loader.load(item.data, gltf=>{
+      model = gltf.scene;
+      model.scale.set(0.3,0.3,0.3);
+      scene.add(model);
+    });
+  }
+}
+
+/* ========================== 拍照输出 ========================== */
+function takePhoto(){
+  const video = document.getElementById("cam");
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext("2d");
+
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  const threeCanvas = document.getElementById("threeCanvas");
+  ctx.drawImage(threeCanvas, 0, 0, canvas.width, canvas.height);
+
+  let url = canvas.toDataURL("image/png");
+  let a = document.createElement("a");
+  a.href = url;
+  a.download = "photo.png";
+  a.click();
+}
+</script>
+
+</body>
+</html>
